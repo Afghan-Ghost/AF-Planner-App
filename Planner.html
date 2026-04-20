@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Ultimate Planner</title>
+
+<style>
+body {
+  font-family: Arial;
+  background: #0f172a;
+  color: white;
+  text-align: center;
+}
+
+#clock {
+  font-size: 22px;
+  margin: 10px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  max-width: 700px;
+  margin: auto;
+  gap: 5px;
+}
+
+.dayBox {
+  background: #1e293b;
+  padding: 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.activeDay {
+  background: #22c55e;
+  color: black;
+  font-weight: bold;
+}
+
+.container {
+  max-width: 500px;
+  margin: auto;
+}
+
+.box {
+  background: #1e293b;
+  margin: 8px 0;
+  padding: 10px;
+  border-radius: 8px;
+  display: flex;
+  justify-content: space-between;
+  cursor: grab;
+}
+
+.done { background: #065f46; }
+.miss { background: #7f1d1d; }
+
+button {
+  font-size: 11px;
+  margin-left: 3px;
+}
+
+input {
+  padding: 6px;
+  width: 60%;
+}
+
+#progressWrap {
+  max-width: 500px;
+  margin: 10px auto;
+  background: #334155;
+  height: 10px;
+  border-radius: 20px;
+}
+
+#progressBar {
+  height: 10px;
+  width: 0%;
+  background: #22c55e;
+}
+
+#statsBox, #historyBox {
+  max-width: 500px;
+  margin: 10px auto;
+  display: none;
+  text-align: left;
+}
+
+.bar {
+  height: 8px;
+  background: #334155;
+  border-radius: 20px;
+  margin: 3px 0;
+}
+
+.fill {
+  height: 8px;
+  background: #22c55e;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Ultimate Planner</h1>
+<div id="clock"></div>
+
+<div class="grid" id="calendar"></div>
+
+<div id="progressWrap">
+  <div id="progressBar"></div>
+</div>
+
+<div>
+  <input id="taskInput">
+  <button onclick="addTask()">Add</button>
+</div>
+
+<button onclick="toggleStats()">Stats</button>
+<button onclick="toggleHistory()">History</button>
+<button onclick="clearAllHistory()">Clear History</button>
+
+<div id="statsBox"></div>
+<div id="historyBox"></div>
+
+<div class="container" id="list"></div>
+
+<script>
+
+let days = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+let currentDay = new Date().getDay();
+
+/* WEEK SYSTEM */
+let weekStart = localStorage.getItem("weekStart") || Date.now();
+localStorage.setItem("weekStart", weekStart);
+
+let weekNumber = Math.floor((Date.now() - weekStart) / (7*24*60*60*1000));
+
+let data = JSON.parse(localStorage.getItem("data_week_" + weekNumber)) || {};
+let status = JSON.parse(localStorage.getItem("status_week_" + weekNumber)) || {};
+
+let dragIndex = null;
+
+/* SAVE */
+function save() {
+  localStorage.setItem("data_week_" + weekNumber, JSON.stringify(data));
+  localStorage.setItem("status_week_" + weekNumber, JSON.stringify(status));
+}
+
+/* REAL TIME DAY SWITCH */
+setInterval(() => {
+  let today = new Date().getDay();
+  if (today !== currentDay) {
+    currentDay = today;
+    render();
+  }
+}, 60000);
+
+/* CLOCK */
+setInterval(() => {
+  document.getElementById("clock").innerText =
+    new Date().toLocaleTimeString();
+}, 1000);
+
+/* CALENDAR */
+function renderCalendar() {
+  let cal = document.getElementById("calendar");
+  cal.innerHTML = "";
+
+  days.forEach((d, i) => {
+    let div = document.createElement("div");
+    div.className = "dayBox" + (i === currentDay ? " activeDay" : "");
+    div.innerText = d;
+
+    div.onclick = () => {
+      currentDay = i;
+      render();
+    };
+
+    cal.appendChild(div);
+  });
+}
+
+/* PROGRESS */
+function getPercent(day) {
+  let tasks = data[day] || [];
+  let done = 0;
+
+  tasks.forEach((_, i) => {
+    if (status[day + "-" + i] === "done") done++;
+  });
+
+  return tasks.length ? (done / tasks.length) * 100 : 0;
+}
+
+function updateProgress() {
+  document.getElementById("progressBar").style.width =
+    getPercent(currentDay) + "%";
+}
+
+/* DRAG */
+function dropTask(i) {
+  let arr = data[currentDay];
+  let temp = arr[dragIndex];
+  arr.splice(dragIndex, 1);
+  arr.splice(i, 0, temp);
+  render();
+}
+
+/* RENDER */
+function render() {
+  renderCalendar();
+
+  let list = document.getElementById("list");
+  list.innerHTML = "";
+
+  let tasks = data[currentDay] || [];
+
+  tasks.forEach((task, i) => {
+    let key = currentDay + "-" + i;
+
+    let div = document.createElement("div");
+    div.className = "box " + (status[key] || "");
+    div.draggable = true;
+
+    div.innerHTML = `
+      <div onclick="edit(${i}, this)">${task}</div>
+      <div>
+        <button onclick="mark(${i},'done')">✓</button>
+        <button onclick="mark(${i},'miss')">✗</button>
+        <button onclick="applyAll(${i})">All</button>
+        <button onclick="deleteTask(${i})">🗑</button>
+      </div>
+    `;
+
+    div.addEventListener("dragstart", () => dragIndex = i);
+    div.addEventListener("dragover", e => e.preventDefault());
+    div.addEventListener("drop", () => dropTask(i));
+
+    list.appendChild(div);
+  });
+
+  save();
+  updateProgress();
+}
+
+/* ADD */
+function addTask() {
+  let t = document.getElementById("taskInput");
+  if (!t.value.trim()) return;
+
+  if (!data[currentDay]) data[currentDay] = [];
+  data[currentDay].push(t.value.trim());
+
+  t.value = "";
+  render();
+}
+
+/* APPLY ALL */
+function applyAll(i) {
+  let task = data[currentDay][i];
+
+  days.forEach((_, d) => {
+    if (!data[d]) data[d] = [];
+    if (!data[d].includes(task)) data[d].push(task);
+  });
+
+  save();
+  render();
+}
+
+/* MARK */
+function mark(i, type) {
+  let key = currentDay + "-" + i;
+
+  if (status[key] === type) delete status[key];
+  else status[key] = type;
+
+  save();
+  render();
+}
+
+/* DELETE */
+function deleteTask(i) {
+  data[currentDay].splice(i, 1);
+  render();
+}
+
+/* EDIT */
+function edit(i, el) {
+  let input = document.createElement("input");
+  input.value = data[currentDay][i];
+
+  input.onblur = finish;
+  input.onkeydown = e => {
+    if (e.key === "Enter") finish();
+  };
+
+  function finish() {
+    if (input.value.trim()) {
+      data[currentDay][i] = input.value.trim();
+      save();
+    }
+    render();
+  }
+
+  el.replaceWith(input);
+  input.focus();
+}
+
+/* STATS */
+function toggleStats() {
+  let box = document.getElementById("statsBox");
+  box.style.display = box.style.display === "block" ? "none" : "block";
+  if (box.style.display === "block") renderStats();
+}
+
+function renderStats() {
+  let box = document.getElementById("statsBox");
+  box.innerHTML = "<h3>Weekly Stats</h3>";
+
+  let scores = [];
+
+  days.forEach((d, i) => {
+    let p = getPercent(i);
+    scores.push({ day: d, p });
+
+    let el = document.createElement("div");
+    el.innerHTML = `
+      ${d}
+      <div class="bar">
+        <div class="fill" style="width:${p}%"></div>
+      </div>
+    `;
+    box.appendChild(el);
+  });
+
+  let avg = scores.reduce((a,b) => a + b.p, 0) / 7;
+  let best = scores.reduce((a,b) => a.p > b.p ? a : b);
+  let worst = scores.reduce((a,b) => a.p < b.p ? a : b);
+
+  let streak = 0;
+  for (let i = 6; i >= 0; i--) {
+    if (getPercent(i) >= 50) streak++;
+    else break;
+  }
+
+  let summary = document.createElement("div");
+  summary.innerHTML = `
+    <hr>
+    <b>Average:</b> ${Math.round(avg)}%<br>
+    <b>🔥 Streak:</b> ${streak}<br>
+    <b>🏆 Best:</b> ${best.day} (${Math.round(best.p)}%)<br>
+    <b>⚠️ Worst:</b> ${worst.day} (${Math.round(worst.p)}%)
+  `;
+
+  box.appendChild(summary);
+}
+
+/* HISTORY */
+function getWeeks() {
+  let arr = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    let k = localStorage.key(i);
+    if (k && k.startsWith("data_week_")) arr.push(k);
+  }
+  return arr;
+}
+
+function toggleHistory() {
+  let box = document.getElementById("historyBox");
+  box.style.display = box.style.display === "block" ? "none" : "block";
+  if (box.style.display === "block") renderHistory();
+}
+
+function renderHistory() {
+  let box = document.getElementById("historyBox");
+  box.innerHTML = "<h3>History</h3>";
+
+  getWeeks().forEach(w => {
+    let div = document.createElement("div");
+    div.innerHTML = `
+      ${w}
+      <button onclick="loadWeek('${w}')">View</button>
+      <button onclick="deleteWeek('${w}')">Delete</button>
+    `;
+    box.appendChild(div);
+  });
+}
+
+function loadWeek(key) {
+  let num = key.replace("data_week_", "");
+  data = JSON.parse(localStorage.getItem(key)) || {};
+  status = JSON.parse(localStorage.getItem("status_week_" + num)) || {};
+  render();
+}
+
+function deleteWeek(key) {
+  let num = key.replace("data_week_", "");
+  localStorage.removeItem(key);
+  localStorage.removeItem("status_week_" + num);
+  renderHistory();
+}
+
+function clearAllHistory() {
+  getWeeks().forEach(k => {
+    let num = k.replace("data_week_", "");
+    localStorage.removeItem(k);
+    localStorage.removeItem("status_week_" + num);
+  });
+  renderHistory();
+}
+
+render();
+
+</script>
+
+</body>
+</html>
